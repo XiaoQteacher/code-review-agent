@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.review/
+*.tsbuildinfo
+coverage/
+tests/fixtures/**/.review/
+tests/fixtures/**/.reviewbaseline.json
