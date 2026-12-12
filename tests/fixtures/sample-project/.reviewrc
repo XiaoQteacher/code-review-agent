@@ -1,0 +1,5 @@
+{
+  "verify": {
+    "typecheck": "node ../../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+  }
+}

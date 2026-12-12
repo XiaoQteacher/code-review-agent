@@ -1,0 +1,108 @@
+{
+  "project": "sample-project（fixture 回归基线，非真实仓库精度测量）",
+  "confirmed": [
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/ui/Button.tsx",
+      "line": 2,
+      "note": "console.log 被 AGENTS.md 明令禁止"
+    },
+    {
+      "ruleId": "structure/layer-violation",
+      "file": "src/ui/panel.ts",
+      "line": 1,
+      "note": "src/ui 直接依赖 src/data"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/ui/panel.ts",
+      "line": 1,
+      "note": "相对导入违反 @/ 前缀约定"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/utils/format.test.ts",
+      "line": 1,
+      "note": "相对导入违反 @/ 前缀约定（约定未豁免测试）"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/utils/format.test.ts",
+      "line": 1,
+      "note": "测试文件不在 src/__tests__ 目录"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/data/user.ts",
+      "line": 1,
+      "note": "无对应测试文件"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/services/userService.ts",
+      "line": 1,
+      "note": "无对应测试文件"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/ui/badName.tsx",
+      "line": 1,
+      "note": "无对应测试文件"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/__tests__/helper.ts",
+      "line": 1,
+      "note": "const 命名违反 UPPER_SNAKE_CASE"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/ui/badName.tsx",
+      "line": 1,
+      "note": "组件命名违反 PascalCase"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/utils/format.ts",
+      "line": 2,
+      "note": "const 命名违反 UPPER_SNAKE_CASE"
+    },
+    {
+      "ruleId": "refactor/magic-number",
+      "file": "src/ui/Button.tsx",
+      "line": 3,
+      "note": "3600 无名"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/__tests__/helper.ts",
+      "line": 1,
+      "note": "导出但无人引用"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/services/userService.ts",
+      "line": 3,
+      "note": "导出但无人引用"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/ui/badName.tsx",
+      "line": 1,
+      "note": "导出但无人引用"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/ui/Button.tsx",
+      "line": 1,
+      "note": "无对应测试文件"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/ui/panel.ts",
+      "line": 1,
+      "note": "无对应测试文件（审计确认真实）"
+    }
+  ],
+  "benign": []
+}

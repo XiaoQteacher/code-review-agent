@@ -1,0 +1,48 @@
+{
+  "name": "team-baseline",
+  "version": "1.0.0",
+  "languages": [
+    "ts",
+    "tsx",
+    "js",
+    "jsx",
+    "py"
+  ],
+  "description": "示例规则包：团队基线约定（供 rulepacks DSL 演示与回归）",
+  "rules": [
+    {
+      "id": "no-eval",
+      "category": "security",
+      "severity": "high",
+      "impact": "规则包禁止 eval：不可信输入进入 eval 等于交出代码执行权",
+      "fixability": "manual",
+      "match": {
+        "kind": "forbid-symbol",
+        "symbol": "eval"
+      }
+    },
+    {
+      "id": "consts-upper-snake",
+      "category": "maintainability",
+      "severity": "low",
+      "impact": "规则包要求常量使用 UPPER_SNAKE_CASE：命名不一致让全局搜索与自动重构失效",
+      "fixability": "safe",
+      "match": {
+        "kind": "require-naming",
+        "target": "const",
+        "pattern": "UPPER_SNAKE_CASE"
+      }
+    },
+    {
+      "id": "fn-complexity-20",
+      "category": "maintainability",
+      "severity": "medium",
+      "impact": "规则包阈值：函数圈复杂度超过 20 后改动需通读全部分支，回归风险陡增",
+      "fixability": "manual",
+      "match": {
+        "kind": "max-complexity",
+        "value": 20
+      }
+    }
+  ]
+}

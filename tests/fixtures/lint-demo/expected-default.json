@@ -1,0 +1,48 @@
+{
+  "project": "lint-demo（合成对照组演示：ESLint 启用 no-magic-numbers + no-restricted-syntax）",
+  "confirmed": [
+    {
+      "ruleId": "refactor/duplicate-code",
+      "file": "src/util.js",
+      "line": 1,
+      "note": "clamp 与 legacy.js 完全同体"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/legacy.js",
+      "line": 1,
+      "note": "无测试"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/poll.js",
+      "line": 1,
+      "note": "无测试"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/util.js",
+      "line": 1,
+      "note": "无测试"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/legacy.js",
+      "line": 6,
+      "note": "clamp 无调用点"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/legacy.js",
+      "line": 16,
+      "note": "unusedHelper 无调用点"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/poll.js",
+      "line": 3,
+      "note": "startPolling 无调用点"
+    }
+  ],
+  "benign": []
+}

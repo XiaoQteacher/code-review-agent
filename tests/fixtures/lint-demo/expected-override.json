@@ -1,0 +1,78 @@
+{
+  "project": "lint-demo 同上，但强制开启被 ESLint 门控的规则（互补视图）",
+  "confirmed": [
+    {
+      "ruleId": "refactor/duplicate-code",
+      "file": "src/util.js",
+      "line": 1,
+      "note": "clamp 与 legacy.js 完全同体"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/legacy.js",
+      "line": 1,
+      "note": "无测试"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/poll.js",
+      "line": 1,
+      "note": "无测试"
+    },
+    {
+      "ruleId": "quality/missing-test",
+      "file": "src/util.js",
+      "line": 1,
+      "note": "无测试"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/legacy.js",
+      "line": 6,
+      "note": "clamp 无调用点"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/legacy.js",
+      "line": 16,
+      "note": "unusedHelper 无调用点"
+    },
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "src/poll.js",
+      "line": 3,
+      "note": "startPolling 无调用点"
+    },
+    {
+      "ruleId": "refactor/magic-number",
+      "file": "src/poll.js",
+      "line": 5,
+      "note": "setTimeout 轮询间隔 200"
+    },
+    {
+      "ruleId": "refactor/magic-number",
+      "file": "src/poll.js",
+      "line": 9,
+      "note": "同值第二处"
+    },
+    {
+      "ruleId": "project/convention-violation",
+      "file": "src/legacy.js",
+      "line": 2,
+      "note": "console.log 违反 AGENTS.md 约定"
+    },
+    {
+      "ruleId": "refactor/magic-number",
+      "file": "src/legacy.js",
+      "line": 10,
+      "note": "clamp 上界 100 是条件阈值（v > 100），无名"
+    },
+    {
+      "ruleId": "refactor/magic-number",
+      "file": "src/util.js",
+      "line": 5,
+      "note": "clamp 上界 100 的重复处，同上"
+    }
+  ],
+  "benign": []
+}
