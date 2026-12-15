@@ -4,7 +4,7 @@
 >
 > **English** | [中文](README.zh-CN.md)
 
-![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A520-5FA04E?style=flat-square&logo=node.js&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-8_tools-8A2BE2?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-74%2F74%20passing-2E7D32?style=flat-square)
@@ -47,7 +47,7 @@ flowchart LR
     O2[cross-file reference graph]
     O3[module dependency edges]
     O4[convention extraction]
-    O5[ESLint config &amp; results]
+    O5[ESLint config and results]
     O6[Python adapter · stdlib ast]
   end
   subgraph Jud[Judge · deterministic]
@@ -360,7 +360,7 @@ Conventions for contributions:
 **Not yet declared.** This repository is public but carries no license file yet —
 the choice between MIT / Apache-2.0 / a proprietary notice is the maintainer\'s call, not the
 tool\'s. Until a `LICENSE` file is committed, no grant of rights is made; treat the code as
-**all rights reserved**. See the publishing checklist in the [ROADMAP](docs/ROADMAP.md).
+**all rights reserved**. The publishing checklist (npm strategy, release automation, CI) is
 
 ---
 

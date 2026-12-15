@@ -4,7 +4,7 @@
 >
 > [English](README.md) | **中文**
 
-![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-%E2%89%A520-5FA04E?style=flat-square&logo=node.js&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-8_tools-8A2BE2?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-74%2F74%20passing-2E7D32?style=flat-square)
@@ -359,7 +359,7 @@ npm test                 # 74 个测试（单元 + MCP 端到端）
 
 **尚未声明。** 本仓库已公开，但还没有许可证文件——MIT / Apache-2.0 / 保留所有权利，
 这是维护者的决定，不该由工具替人做。在 `LICENSE` 文件提交之前，本项目不授予任何权利，
-代码按**保留所有权利**处理。发布清单见 [ROADMAP](docs/ROADMAP.md)。
+代码按**保留所有权利**处理。发布清单（npm 策略、发布自动化、CI）记录在 [docs/整改方案-2026-12-15.md](docs/整改方案-2026-12-15.md)。
 
 ---
 
