@@ -17,20 +17,24 @@ import { readReviewConfig, type ReviewConfig } from "./config.js";
 import { observe } from "./observer/observer.js";
 import { RULES } from "./rules/index.js";
 import { loadWeights } from "./evolution/weights.js";
-import { compileAllPacks } from "./rulepacks/loader.js";
+import { compileAllPacks, pubkeyFromEnv } from "./rulepacks/loader.js";
+import { compareFindings } from "./tools/verify-compare.js";
 import { runRules, type ScoredFinding } from "./rules/engine.js";
-import { loadJournal, recordScan, type Journal } from "./journal.js";
+import { loadJournal, readRuleStat, type Journal } from "./journal.js";
 import { applyBaseline, collectInlineIgnores, isInlineIgnored, loadBaseline } from "./suppression.js";
 import { applyEdits, unifiedDiff } from "./rewrite/diff.js";
 import { structuralChecks, type VerifyReport } from "./rewrite/verify.js";
 import { applyWithVerification } from "./rewrite/apply.js";
 import { readSourceText } from "./util/textio.js";
+import { sameRoot } from "./util/paths.js";
 import { proposeMagicNumberFix } from "./rewrite/fixers/magic-number.js";
 import type { ProjectFacts } from "./types/facts.js";
 import type { Severity } from "./types/rules.js";
 
 const REPORT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_REPORTS = 20;
+/** 引擎单次扫描的发现上限：verify_fix 前后对比的同口径快照，触顶即视为截断 */
+const MAX_SCAN_FINDINGS = 200;
 
 interface StoredReport {
   id: string;
@@ -40,6 +44,8 @@ interface StoredReport {
   facts: ProjectFacts;
   findings: ScoredFinding[];
   allFindings: ScoredFinding[];
+  /** 原扫描的过滤口径：verify_fix 必须按同一口径重扫，否则前后不可比 */
+  scanOpts: { severity?: Severity; rule?: string[] };
   suppressed: { baseline: number; inline: number; droppedByEvidence: number };
 }
 
@@ -86,12 +92,13 @@ function scanCore(
   const facts = observe({ root, config });
   const journal = loadJournal(root);
   const weights = loadWeights(root);
-  const packRules = compileAllPacks(root).rules;
+  const packRules = compileAllPacks(root, pubkeyFromEnv()).rules;
   const result = runRules(
     [...RULES, ...packRules],
     { facts, root, config },
     {
-      limit: Math.min(opts.limit, 200),
+      // 固定 200：allFindings 是前后同口径的对比快照；展示截断在下面单独做（T-18/H9）
+      limit: MAX_SCAN_FINDINGS,
       rules: opts.rule,
       minSeverity: opts.severity,
       historyOf: (ruleId: string) => journal.rules[ruleId],
@@ -99,10 +106,10 @@ function scanCore(
     },
   );
 
-  let findings = result.findings;
   const ignores = collectInlineIgnores(root, facts.files.map((f) => f.path));
-  const afterInline = findings.filter((s) => !isInlineIgnored(ignores, s.finding));
-  const inlineSuppressed = findings.length - afterInline.length;
+  const afterInline = result.findings.filter((s) => !isInlineIgnored(ignores, s.finding));
+  const inlineSuppressed = result.findings.length - afterInline.length;
+  let visible = afterInline;
   let baselineSuppressed = 0;
   if (!opts.noBaseline) {
     const applied = applyBaseline(
@@ -112,13 +119,13 @@ function scanCore(
     );
     baselineSuppressed = applied.suppressed;
     const kept = new Set(applied.kept.map((f) => f.id));
-    findings = afterInline.filter((s) => kept.has(s.finding.id));
-  } else {
-    findings = afterInline;
+    visible = afterInline.filter((s) => kept.has(s.finding.id));
   }
   if (opts.pathFilter) {
-    findings = findings.filter((s) => s.finding.file.includes(opts.pathFilter!));
+    visible = visible.filter((s) => s.finding.file.includes(opts.pathFilter!));
   }
+  // 展示截断只作用于 findings；allFindings 保持完整口径供 verify_fix 对比
+  const findings = visible.slice(0, opts.limit);
 
   const report: StoredReport = {
     id: newId("rep"),
@@ -128,6 +135,7 @@ function scanCore(
     facts,
     findings,
     allFindings: result.findings,
+    scanOpts: { ...(opts.severity ? { severity: opts.severity } : {}), ...(opts.rule?.length ? { rule: opts.rule } : {}) },
     suppressed: {
       baseline: baselineSuppressed,
       inline: inlineSuppressed,
@@ -141,10 +149,6 @@ function scanCore(
 
 function json(payload: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
-}
-
-function text(t: string) {
-  return { content: [{ type: "text" as const, text: t }] };
 }
 
 function requireReport(reportId: string): StoredReport {
@@ -180,17 +184,7 @@ server.registerTool(
       limit: limit ?? 10,
       noBaseline: no_baseline,
     });
-    recordScan(root, {
-      at: new Date().toISOString(),
-      revision: report.facts.revision,
-      revisionKind: report.facts.revisionKind,
-      files: report.facts.files.length,
-      findings: report.findings.length,
-      byRule: report.findings.reduce<Record<string, number>>((acc, s) => {
-        acc[s.finding.ruleId] = (acc[s.finding.ruleId] ?? 0) + 1;
-        return acc;
-      }, {}),
-    });
+    // 只读承诺（T-19/M1）：扫描不再写目标仓库 journal；采纳信号走 record_decision 显式回流
     return json({
       report_id: report.id,
       revision: report.facts.revision,
@@ -343,10 +337,6 @@ server.registerTool(
   },
 );
 
-function patchIdOr(id: string): string {
-  return id;
-}
-
 server.registerTool(
   "verify_fix",
   {
@@ -360,28 +350,33 @@ server.registerTool(
   async ({ report_id, path: p }) => {
     const before = requireReport(report_id);
     const root = path.resolve(p ?? before.root);
-    const after = scanCore(root, { limit: 200, noBaseline: true });
-    const count = (r: StoredReport, ruleId: string) =>
-      r.findings.filter((s) => s.finding.ruleId === ruleId).length;
-    const delta = after.allFindings.map((s) => ({
-      ruleId: s.finding.ruleId,
-      before: before.allFindings.filter((x) => x.finding.ruleId === s.finding.ruleId).length,
-    }));
-    void delta;
+    // sameRoot：Windows 上 D:\\Repo 与 d:\\repo 是同一目录，不能按字符串判否
+    if (!sameRoot(root, before.root)) {
+      return json({
+        before_report: before.id,
+        verdict: "no-change",
+        rejected_reason: "verify_fix 只能对比同一项目根：path 与改前 report 的 root 不一致",
+      });
+    }
+    // 复用原扫描的 severity/rule 过滤口径（否则筛选扫描后的 after 会多出无关规则 → 误判 regressed）
+    const after = scanCore(root, { limit: MAX_SCAN_FINDINGS, noBaseline: true, ...before.scanOpts });
+    // 同口径对比（T-18/H9）：两侧都用 allFindings（limit=200、无 baseline/行内/展示截断）
+    const cmp = compareFindings(before.allFindings, after.allFindings);
+    const truncated =
+      before.allFindings.length >= MAX_SCAN_FINDINGS || after.allFindings.length >= MAX_SCAN_FINDINGS;
     return json({
       before_report: before.id,
       after_report: after.id,
-      findings_before: before.findings.length,
-      findings_after: after.findings.length,
-      per_rule: [...new Set([...before.allFindings, ...after.allFindings].map((s) => s.finding.ruleId))].map(
-        (ruleId) => ({
-          ruleId,
-          before: count(before, ruleId),
-          after: count(after, ruleId),
-          improved: count(after, ruleId) < count(before, ruleId),
-        }),
-      ),
-      verdict: after.findings.length < before.findings.length ? "improved" : "no-change",
+      findings_before: cmp.before,
+      findings_after: cmp.after,
+      basis: "allFindings（limit=200，无 baseline/行内截断，沿用原扫描 severity/rule 口径）",
+      truncated,
+      per_rule: cmp.perRule.map((r) => ({
+        ...r,
+        improved: r.after < r.before,
+        regressed: r.after > r.before,
+      })),
+      verdict: cmp.verdict,
     });
   },
 );
@@ -417,7 +412,7 @@ server.registerTool(
     const root = path.resolve(p ?? ".");
     const journal = loadJournal(root);
     if (rule_id) {
-      return json({ rule_id, history: journal.rules[rule_id] ?? null });
+      // 只读自有属性：rule_id="__proto__" 时不能命中 Object.prototype
     }
     return json({ rules: journal.rules });
   },
@@ -437,8 +432,19 @@ server.registerTool(
   async ({ path: p, rule_id, accepted }) => {
     const root = path.resolve(p ?? ".");
     const { recordDecision } = await import("./journal.js");
-    recordDecision(root, rule_id, accepted);
-    return json({ rule_id, accepted, history: loadJournal(root).rules[rule_id] });
+    const recorded = recordDecision(root, rule_id, accepted);
+    const history = recorded ? loadJournal(root).rules[rule_id] ?? null : null;
+    return json(
+      recorded
+        ? { rule_id, accepted, recorded: true, history }
+        : {
+            rule_id,
+            accepted,
+            recorded: false,
+            error: "journal 写入失败（目标只读/无权限）或 rule_id 非法，采纳信号未落盘",
+            history,
+          },
+    );
   },
 );
 

@@ -14,8 +14,8 @@ import {
   loadBaseline,
   saveBaseline,
 } from "./suppression.js";
-import { loadJournal, recordScan, recordWeightChange } from "./journal.js";
-import { compileAllPacks } from "./rulepacks/loader.js";
+import { loadJournal, readRuleStat, recordScan, recordWeightChange } from "./journal.js";
+import { compileAllPacks, pubkeyFromEnv } from "./rulepacks/loader.js";
 import {
   applyWeightChanges,
   loadWeights,
@@ -91,7 +91,19 @@ function cmdScan(args: Args): number {
   // 历史采纳率在打分阶段就生效（排序与截断都会反映它）
   const journal = loadJournal(root);
   const weights = loadWeights(root);
-  const packRules = compileAllPacks(root).rules;
+  // 受信公钥：--pubkey 显式指定，或 CODE_REVIEW_RULEPACK_PUBKEY（用户侧配置，T-16/H6）
+  const flagPubkey = typeof args.flags["pubkey"] === "string" ? args.flags["pubkey"] : undefined;
+  let cliPubkey: string | undefined;
+  if (flagPubkey) {
+    try {
+      cliPubkey = fs.readFileSync(path.resolve(flagPubkey), "utf8");
+    } catch (err) {
+      process.stderr.write(`[--pubkey] 无法读取公钥文件 ${flagPubkey}：${err instanceof Error ? err.message : String(err)}\n`);
+      // fail-closed：公钥读不到就退出，否则签名包会被静默排除（用户以为验过了）
+      return 2;
+    }
+  }
+  const packRules = compileAllPacks(root, cliPubkey ?? pubkeyFromEnv()).rules;
   const result = runRules(
     [...RULES, ...packRules],
     { facts, root, config },
@@ -99,7 +111,7 @@ function cmdScan(args: Args): number {
       limit,
       rules,
       minSeverity,
-      historyOf: (ruleId) => journal.rules[ruleId],
+      historyOf: (ruleId) => readRuleStat(journal.rules, ruleId),
       weights: weights.weights,
     },
   );
@@ -137,17 +149,20 @@ function cmdScan(args: Args): number {
     process.stderr.write(`已更新基线：${all.length} 条存量发现\n`);
   }
 
-  recordScan(root, {
-    at: meta.generatedAt,
-    revision: facts.revision,
-    revisionKind: facts.revisionKind,
-    files: facts.files.length,
-    findings: finalFindings.length,
-    byRule: finalFindings.reduce<Record<string, number>>((acc, s) => {
-      acc[s.finding.ruleId] = (acc[s.finding.ruleId] ?? 0) + 1;
-      return acc;
-    }, {}),
-  });
+  // 只读默认（T-19/M1）：扫描不写目标仓库 journal，--journal 显式开启快照记录
+  if (args.flags["journal"] === true) {
+    recordScan(root, {
+      at: meta.generatedAt,
+      revision: facts.revision,
+      revisionKind: facts.revisionKind,
+      files: facts.files.length,
+      findings: finalFindings.length,
+      byRule: finalFindings.reduce<Record<string, number>>((acc, s) => {
+        acc[s.finding.ruleId] = (acc[s.finding.ruleId] ?? 0) + 1;
+        return acc;
+      }, {}),
+    });
+  }
 
   const format = typeof args.flags["format"] === "string" ? args.flags["format"] : "md";
   process.stdout.write(
@@ -273,11 +288,13 @@ async function cmdEval(args: Args): Promise<number> {
 async function cmdProposeLlm(args: Args): Promise<number> {
   const root = path.resolve(args.positional[0] ?? ".");
   const config = readReviewConfig(root);
-  const provider = resolveProvider(config.llm);
+  // T-15/H5：配置只认用户侧环境变量，被审仓库 .reviewrc 不再参与 LLM 出网决策
+  const provider = resolveProvider();
   if (!provider) {
     process.stderr.write(
-      "LLM 提案未启用：需要 .reviewrc 里 llm.allowRemote=true，且提供 endpoint/model/envKey；" +
-        "key 从环境变量读取，配置里只存变量名（ADR-011）。\n",
+      "LLM 提案未启用：配置只认用户侧环境变量（不读被审仓库 .reviewrc）——\n" +
+        "  CODE_REVIEW_ALLOW_REMOTE=1、CODE_REVIEW_LLM_ENDPOINT、CODE_REVIEW_LLM_MODEL、\n" +
+        "  CODE_REVIEW_LLM_ENV_KEY（存放 key 的变量名，须以 _KEY/_TOKEN/_SECRET 结尾）。\n",
     );
     return 2;
   }
@@ -334,15 +351,32 @@ async function cmdProposeLlm(args: Args): Promise<number> {
 }
 
 function cmdRulepacks(args: Args): number {
-  const root = path.resolve(args.positional[0] ?? ".");
+  // 支持 `rulepacks verify [dir]`（文档口径）与旧写法 `rulepacks <dir> verify`（T-16/H6）
+  const pos = args.positional;
+  const isVerify = pos[0] === "verify" || pos[1] === "verify";
+  const dirArg = pos[0] === "verify" ? pos[1] : pos[0];
+  const root = path.resolve(dirArg ?? ".");
   const pubkeyPath = typeof args.flags["pubkey"] === "string" ? args.flags["pubkey"] : undefined;
-  const publicKeyPem = pubkeyPath ? fs.readFileSync(pubkeyPath, "utf8") : undefined;
-  const { packs } = compileAllPacks(root, publicKeyPem);
-  if (args.cmd === "rulepacks" && args.positional[1] === "verify") {
-    for (const p of packs) {
-      process.stdout.write(`- ${p.source}（${p.pack.name}@${p.pack.version}）签名：${p.signatureStatus}\n`);
+  let publicKeyPem: string | undefined;
+  if (pubkeyPath) {
+    try {
+      publicKeyPem = fs.readFileSync(path.resolve(pubkeyPath), "utf8");
+    } catch (err) {
+      process.stderr.write(`[--pubkey] 无法读取公钥文件 ${pubkeyPath}：${err instanceof Error ? err.message : String(err)}\n`);
+      return 2;
     }
-    const bad = packs.filter((p) => p.signatureStatus === "unverified" && p.pack.signature);
+  } else {
+    publicKeyPem = pubkeyFromEnv();
+  }
+  const { packs } = compileAllPacks(root, publicKeyPem);
+  if (isVerify) {
+    for (const p of packs) {
+      const suffix = p.invalidReason ? `（拒绝：${p.invalidReason}）` : `签名：${p.signatureStatus}`;
+      process.stdout.write(`- ${p.source}（${p.pack.name}@${p.pack.version}）${suffix}\n`);
+    }
+    const bad = packs.filter(
+      (p) => p.invalidReason || (p.signatureStatus === "unverified" && p.pack.signature),
+    );
     return bad.length > 0 ? 1 : 0;
   }
   if (packs.length === 0) {
@@ -389,8 +423,12 @@ function cmdEvolve(args: Args): number {
     return 2;
   }
   applyWeightChanges(root, changes);
-  for (const c of changes) recordWeightChange(root, c);
-  process.stdout.write(`已生效 ${changes.length} 条权重变更，可在 Journal 审计并用 --rollback 撤销。\n`);
+  let journalOk = true;
+  for (const c of changes) journalOk = recordWeightChange(root, c) && journalOk;
+  if (!journalOk) {
+    process.stderr.write("权重已写入 .review/weights.json，但 Journal 审计记录写入失败（目标可能只读）。\n");
+  }
+  process.stdout.write(`已生效 ${changes.length} 条权重变更，可用 --rollback 撤销。\n`);
   return 0;
 }
 
@@ -432,14 +470,17 @@ async function main(): Promise<number> {
         "用法：",
         "  code-review scan [dir] [--format md|json] [--severity low|medium|high|critical]",
         "                      [--limit N] [--rule id,id] [--no-baseline] [--update-baseline]",
+        "                      [--journal]（显式写入 .review/journal.json 快照）",
+        "                      [--pubkey key.pem]（或环境变量 CODE_REVIEW_RULEPACK_PUBKEY）",
         "  code-review fix [dir] --rule refactor/magic-number [--write]",
         "  code-review conventions [dir]",
         "  code-review metrics [dir]",
         "  code-review eval [dir] --labels expected.json --format md|json [--force-rule id,id]",
         "  code-review propose-llm [dir] --finding <finding-id> [--write]",
-        "      （LLM 提案：需 .reviewrc 显式开启 llm.allowRemote，验证 api-diff+typecheck+test）",
+        "      （LLM 提案：只认用户侧环境变量 CODE_REVIEW_*，验证 api-diff+typecheck+test）",
         "  code-review evolve [dir] [--apply --yes] [--rollback]  （v2 自进化：默认影子运行）",
-        "  code-review rulepacks [dir] [--pubkey key.pem]   （v3 规则包：列出 / verify）",
+        "  code-review rulepacks [dir] [--pubkey key.pem]   （列出规则包）",
+        "  code-review rulepacks verify [dir] [--pubkey key.pem]   （校验签名，失败退出码 1）",
         "",
       ].join("\n"));
       return 0;

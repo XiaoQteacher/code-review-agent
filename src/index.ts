@@ -19,7 +19,7 @@ export {
   MAX_WEIGHT,
   MAX_STEP,
 } from "./evolution/weights.js";
-export { resolveProvider, type LlmProvider, type LlmConfig } from "./llm/provider.js";
+export { resolveProvider, type LlmProvider, type LlmMessage } from "./llm/provider.js";
 export { loadRulePacks, compileRulePack, compileAllPacks } from "./rulepacks/loader.js";
 export { verifyPackSignature, signPackManifest, canonicalManifest } from "./rulepacks/signature.js";
 export { RulePackSchema, PackRuleSchema, type RulePack, type PackRule } from "./rulepacks/types.js";

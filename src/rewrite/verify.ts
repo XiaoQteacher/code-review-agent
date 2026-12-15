@@ -1,4 +1,5 @@
 import { Project, ScriptTarget, Node } from "ts-morph";
+import { pythonBin } from "../util/python.js";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { VerifyKind } from "../types/rules.js";
@@ -29,9 +30,20 @@ export interface VerifyReport {
   results: VerifyResult[];
 }
 
+/**
+ * 语法级诊断：只抓解析错误（不做类型检查），语法损坏的补丁不得进入表面比较（T-14/H2）。
+ * 走 ts-morph 的 program.getSyntacticDiagnostics —— 本项目 typescript 7 根导出不含传统 API。
+ */
 function parse(text: string, fileName: string) {
   const project = new Project({ compilerOptions: { target: ScriptTarget.ES2022, allowJs: true } });
-  return project.createSourceFile(fileName, text, { overwrite: true });
+  const sf = project.createSourceFile(fileName, text, { overwrite: true });
+  try {
+    const diags = project.getProgram().getSyntacticDiagnostics(sf);
+    if (diags.length > 0) return null;
+  } catch {
+    return null; // 诊断不可用时 fail-closed，绝不放行未验证结构
+  }
+  return sf;
 }
 
 interface Surface {
@@ -51,9 +63,12 @@ interface PySurface {
 }
 
 /** Python 的表面结构：调 stdlib ast 脚本，而不是让 ts-morph 去啃 Python。 */
+/** 解释器不可用或脚本报错（含补丁语法损坏）→ null，上层按 fail-closed 拒绝（T-14/H2）。 */
 function pySurfaceOf(text: string): PySurface | null {
+  const bin = pythonBin();
+  if (!bin) return null;
   try {
-    const out = execFileSync("python", [PY_SURFACE_SCRIPT], {
+    const out = execFileSync(bin, [PY_SURFACE_SCRIPT], {
       input: text,
       encoding: "utf8",
       timeout: 60 * 1000,
@@ -65,17 +80,36 @@ function pySurfaceOf(text: string): PySurface | null {
   }
 }
 
-function surfaceOf(text: string, fileName: string): Surface {
+/**
+ * 表面解析缓存：structuralChecks 常对同一文本先后跑 ast-equivalence 与 api-diff，
+ * 缓存后每段文本只解析一次（带容量上限，避免长驻进程无限增长）。
+ */
+const surfaceCache = new Map<string, Surface | null>();
+const SURFACE_CACHE_MAX = 64;
+
+function cachedSurface(text: string, fileName: string): Surface | null {
+  const key = `${fileName}\u0000${text}`;
+  if (surfaceCache.has(key)) return surfaceCache.get(key) ?? null;
+  const surface = surfaceOf(text, fileName);
+  if (surfaceCache.size >= SURFACE_CACHE_MAX) surfaceCache.delete(surfaceCache.keys().next().value as string);
+  surfaceCache.set(key, surface);
+  return surface;
+}
+
+/** 解析失败返回 null —— 调用方必须按 fail-closed 处理（T-14/H2：skipped 不算通过） */
+function surfaceOf(text: string, fileName: string): Surface | null {
   if (fileName.endsWith(".py")) {
     const py = pySurfaceOf(text);
+    if (!py) return null;
     return {
-      exports: py?.exports ?? [],
-      imports: py?.imports ?? [],
-      functions: py?.functions ?? [],
-      bodyStatements: py?.bodyStatements ?? {},
+      exports: py.exports,
+      imports: py.imports,
+      functions: py.functions,
+      bodyStatements: py.bodyStatements,
     };
   }
   const sf = parse(text, fileName);
+  if (!sf) return null;
   const exports: string[] = [];
   const imports: string[] = [];
   const functions: string[] = [];
@@ -128,8 +162,11 @@ export function verifyAstEquivalence(
   before: string,
   after: string,
 ): VerifyResult {
-  const a = surfaceOf(before, file);
-  const b = surfaceOf(after, file);
+  const a = cachedSurface(before, file);
+  const b = cachedSurface(after, file);
+  if (!a || !b) {
+    return { kind: "ast-equivalence", status: "fail", detail: `源码解析失败（语法诊断或 Python 适配器不可用），无法证明结构等价，按 fail-closed 拒绝：${file}` };
+  }
   const problems: string[] = [];
   const exportDiff = diffArrays(a.exports, b.exports);
   if (exportDiff.length > 0) problems.push(`导出面变化：${exportDiff.join("，")}`);
@@ -153,8 +190,11 @@ export function verifyApiDiff(
   before: string,
   after: string,
 ): VerifyResult {
-  const a = surfaceOf(before, file);
-  const b = surfaceOf(after, file);
+  const a = cachedSurface(before, file);
+  const b = cachedSurface(after, file);
+  if (!a || !b) {
+    return { kind: "api-diff", status: "fail", detail: `源码解析失败，无法比对公开 API，按 fail-closed 拒绝：${file}` };
+  }
   const diff = diffArrays(a.exports, b.exports);
   if (diff.length > 0) {
     return { kind: "api-diff", status: "fail", detail: `公开 API 变化：${diff.join("，")}` };

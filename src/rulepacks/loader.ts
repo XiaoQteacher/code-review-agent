@@ -27,21 +27,29 @@ export function loadRulePacks(root: string, publicKeyPem?: string): LoadedPack[]
     try {
       raw = JSON.parse(fs.readFileSync(full, "utf8"));
     } catch (err) {
-      out.push({ source: name, pack: emptyPack(name), signatureStatus: "unverified" });
-      void err;
+      out.push({
+        source: name,
+        pack: emptyPack(name),
+        signatureStatus: "unverified",
+        invalidReason: `JSON 解析失败：${err instanceof Error ? err.message : String(err)}`,
+      });
       continue;
     }
     const parsed = RulePackSchema.safeParse(raw);
     if (!parsed.success) {
       // 校验失败的包整体拒绝 —— 不做「部分加载」
-      out.push({ source: name, pack: emptyPack(name), signatureStatus: "unverified" });
+      const reason = parsed.error.issues
+        .slice(0, 3)
+        .map((i) => `${i.path.join(".") || "<root>"}: ${i.message}`)
+        .join("；");
+      out.push({ source: name, pack: emptyPack(name), signatureStatus: "unverified", invalidReason: `schema 校验失败：${reason}` });
       continue;
     }
     const pack = parsed.data;
     let signatureStatus: LoadedPack["signatureStatus"] = "unsigned";
     if (pack.signature) {
       signatureStatus =
-        publicKeyPem && verifyPackSignature(pack, publicKeyPem) ? "verified" : "unverified";
+        publicKeyPem && verifyPackSignature(pack, publicKeyPem, raw) ? "verified" : "unverified";
     }
     out.push({ source: name, pack, signatureStatus });
   }
@@ -79,7 +87,13 @@ function evidenceFor(
   return out;
 }
 
-function detectMatcher(matcher: PackMatcher, rule: PackRule, packName: string, ctx: RuleContext): RawFinding[] {
+function detectMatcher(
+  matcher: PackMatcher,
+  rule: PackRule,
+  packName: string,
+  ctx: RuleContext,
+  languages: string[],
+): RawFinding[] {
   const out: RawFinding[] = [];
   const { facts } = ctx;
   const base = {
@@ -89,12 +103,6 @@ function detectMatcher(matcher: PackMatcher, rule: PackRule, packName: string, c
     impact: rule.impact,
     fixability: rule.fixability,
   };
-  const langOk = (file: string): boolean => {
-    const f = facts.files.find((x) => x.path === file);
-    if (!f) return true;
-    return f.language === "py" ? true : true;
-  };
-  void langOk;
 
   switch (matcher.kind) {
     case "forbid-symbol": {
@@ -146,7 +154,6 @@ function detectMatcher(matcher: PackMatcher, rule: PackRule, packName: string, c
       for (const m of facts.modules) {
         const has = m.specifier.startsWith(matcher.prefix);
         if (want ? has : !has) continue;
-        if (!want && m.specifier.startsWith(matcher.prefix)) continue;
         if (want && !m.specifier.startsWith("./") && !m.specifier.startsWith("../")) continue;
         out.push({
           ...base,
@@ -214,7 +221,12 @@ function detectMatcher(matcher: PackMatcher, rule: PackRule, packName: string, c
       break;
     }
   }
-  return out;
+  // 语言过滤（T-16/M3）：包声明的 languages 生效；文件不在事实里时放行
+  return out.filter((f) => {
+    const file = facts.files.find((x) => x.path === f.file);
+    if (!file) return true;
+    return languages.includes(file.language);
+  });
 }
 
 /** 把规则包编译成引擎规则（meta.id = pack:<包名>/<规则id>）。 */
@@ -230,8 +242,20 @@ export function compileRulePack(loaded: LoadedPack): Rule[] {
       autoFixable: false,
       maxPerInvocation: 5,
     },
-    detect: (ctx: RuleContext) => detectMatcher(rule.match, rule, pack.name, ctx),
+    detect: (ctx: RuleContext) => detectMatcher(rule.match, rule, pack.name, ctx, pack.languages),
   }));
+}
+
+/** 受信公钥来源：环境变量指向的 PEM 文件 —— 属用户侧配置，绝不读被审仓库。 */
+export function pubkeyFromEnv(): string | undefined {
+  const p = process.env.CODE_REVIEW_RULEPACK_PUBKEY;
+  if (!p) return undefined;
+  try {
+    return fs.readFileSync(p, "utf8");
+  } catch {
+    process.stderr.write(`[rulepacks] CODE_REVIEW_RULEPACK_PUBKEY 指向的文件不可读：${p}\n`);
+    return undefined;
+  }
 }
 
 export function compileAllPacks(root: string, publicKeyPem?: string): {
@@ -241,6 +265,14 @@ export function compileAllPacks(root: string, publicKeyPem?: string): {
   const packs = loadRulePacks(root, publicKeyPem);
   // 签名纪律：带签名但验证未通过的包，规则一律不进引擎 ——
   // 否则篡改规则内容照样生效，签名就只是装饰（实测踩过）。
+  // 2026-12-15（T-16/H6）：未提供公钥时必须显著警告，不得静默丢弃；非法包也必须可见。
+  for (const p of packs) {
+    if (p.invalidReason) {
+      process.stderr.write(`[rulepacks] ${p.source} 已被拒绝：${p.invalidReason}\n`);
+    } else if (p.pack.signature && !publicKeyPem) {
+      process.stderr.write(`[rulepacks] ${p.source} 带签名但未提供公钥（--pubkey 或 CODE_REVIEW_RULEPACK_PUBKEY），其规则已被排除。\n`);
+    }
+  }
   const rules = packs
     .filter((p) => p.pack.rules.length > 0 && p.signatureStatus !== "unverified")
     .flatMap((p) => compileRulePack(p));

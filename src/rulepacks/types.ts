@@ -52,10 +52,12 @@ export const PackRuleSchema = z.object({
   match: PackMatcherSchema,
 });
 
+export const LanguageSchema = z.enum(["ts", "tsx", "js", "jsx", "py"]);
+
 export const RulePackSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
-  languages: z.array(z.string().min(1)).min(1),
+  languages: z.array(LanguageSchema).min(1),
   description: z.string().optional(),
   rules: z.array(PackRuleSchema).min(1),
   signature: z
@@ -76,6 +78,8 @@ export interface LoadedPack {
   pack: RulePack;
   /** 签名状态：无签名 / 已验证 / 签名存在但未验证（缺公钥或验证失败） */
   signatureStatus: "unsigned" | "verified" | "unverified";
+  /** JSON 解析或 schema 校验失败的原因（存在即整包被拒绝，不是有效的本地开发包） */
+  invalidReason?: string;
 }
 
 export type { Category, Fixability, Severity };

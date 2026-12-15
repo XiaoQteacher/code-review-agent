@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { pythonBin } from "../util/python.js";
 
 import type {
   AnyUsageFact,
@@ -111,19 +112,32 @@ export function hasPythonFiles(root: string): boolean {
   return check(root, 0);
 }
 
+let warned = false;
+function warnOnce(message: string): void {
+  if (warned) return;
+  warned = true;
+  process.stderr.write(message + "\n");
+}
+
 export function observePython(root: string): PythonFacts | null {
   const script = scriptPath();
   if (!script) return null;
+  const bin = pythonBin();
+  if (!bin) {
+    warnOnce("[python-adapter] 未找到可用的 python/python3/py，Python 事实不可用（TS 不受影响）。");
+    return null;
+  }
   let raw: RawPythonFacts;
   try {
-    const out = execFileSync("python", [script, root], {
+    const out = execFileSync(bin, [script, root], {
       encoding: "utf8",
       timeout: 120 * 1000,
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
     });
     raw = JSON.parse(out) as RawPythonFacts;
-  } catch {
+  } catch (err) {
+    warnOnce(`[python-adapter] Python 事实采集失败：${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
 

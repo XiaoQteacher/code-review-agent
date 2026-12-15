@@ -10,13 +10,7 @@ export interface VerifyCommands {
 }
 
 export interface ReviewConfig {
-  /** LLM 提案层（ADR-011：本地优先，allowRemote 需显式开启） */
-  llm: {
-    endpoint?: string;
-    model?: string;
-    envKey?: string;
-    allowRemote?: boolean;
-  };
+  // LLM 出网配置已移出 ReviewConfig（T-15/H5）：只认用户侧环境变量，绝不读被审仓库 .reviewrc
   ignore: string[];
   /** ruleId -> 是否强制启用（true 覆盖 ESLint 门控，false 强制关闭） */
   ruleOverrides: Record<string, boolean>;
@@ -49,7 +43,6 @@ export const DEFAULT_IGNORE = [
 ];
 
 export const DEFAULT_CONFIG: ReviewConfig = {
-  llm: {},
   ignore: DEFAULT_IGNORE,
   ruleOverrides: {},
   layers: [],
@@ -81,7 +74,6 @@ export function readReviewConfig(root: string): ReviewConfig {
     if (!fs.existsSync(p)) continue;
     try {
       const raw = JSON.parse(fs.readFileSync(p, "utf8")) as Partial<ReviewConfig>;
-      if (raw.llm) cfg.llm = { ...cfg.llm, ...raw.llm };
       if (Array.isArray(raw.ignore)) cfg.ignore = [...cfg.ignore, ...raw.ignore];
       if (raw.ruleOverrides) cfg.ruleOverrides = { ...cfg.ruleOverrides, ...raw.ruleOverrides };
       if (Array.isArray(raw.layers)) cfg.layers = raw.layers;

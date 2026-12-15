@@ -15,7 +15,8 @@ export const EVIDENCE_REQUIREMENTS: Record<Finding["category"], EvidenceKind[][]
   correctness: [["call-path"]],
   performance: [["complexity"]],
   security: [["call-path"]],
-  maintainability: [["convention-doc", "cross-reference"]],
+  // 2026-12-15（T-13/H1）：complexity 纳入 —— 否则 long-function 这类纯度量规则被门槛整体吞掉且无提示
+  maintainability: [["convention-doc", "cross-reference", "complexity"]],
 };
 
 export function meetsEvidenceGate(finding: RawFinding): boolean {
@@ -58,6 +59,8 @@ export interface RuleRunStats {
   droppedByEvidence: number;
   droppedBySeverity: number;
   droppedByCap: number;
+  /** 规则 detect 抛错时的错误信息（不再静默吞掉，与「0 条发现」区分） */
+  error?: string;
 }
 
 export interface ScanResult {
@@ -108,13 +111,17 @@ export function runRules(rules: Rule[], ctx: RuleContext, options: ScanOptions):
     let raw: RawFinding[] = [];
     try {
       raw = rule.detect(ctx) ?? [];
-    } catch {
+    } catch (err) {
+      // 规则异常必须可见：写 stderr 并入 stats.error，与「0 条发现」区分（T-13/M5）
+      const message = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[rule-error] ${rule.meta.id}: ${message}\n`);
       stats.push({
         ruleId: rule.meta.id,
         produced: 0,
         droppedByEvidence: 0,
         droppedBySeverity: 0,
         droppedByCap: 0,
+        error: message,
       });
       continue;
     }

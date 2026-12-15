@@ -180,6 +180,7 @@ def collect(root):
     await_sites = []
     name_defs = set()
     name_usage = {}
+    string_usage = {}
 
     for rel, full, text in py_files:
         starts = line_starts(text)
@@ -230,6 +231,10 @@ def collect(root):
                 name_usage.setdefault(node.id, []).append((rel, node.lineno))
             elif isinstance(node, ast.Attribute):
                 name_usage.setdefault(node.attr, []).append((rel, node.lineno))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                # 安全侧（宁漏勿误）：与符号同名的字符串字面量按潜在动态引用计
+                # （getattr(mod, "run")、注册表键等场景，ADR-017 的补充）
+                string_usage.setdefault(node.value, []).append((rel, node.lineno))
 
         def push_symbol(node, kind, name):
             exported = not name.split(".")[-1].startswith("_")
@@ -252,6 +257,7 @@ def collect(root):
                 ),
                 "callSites": 0,
                 "refsAnalyzed": True,
+                "decorated": bool(node.decorator_list),
                 "isComponent": False,
                 "bodyHash": body_fingerprint(text, starts, node) if kind in ("function", "method") else "",
                 "bodyLines": body_lines(node) if kind in ("function", "method") else 0,
@@ -397,6 +403,11 @@ def collect(root):
         uses = name_usage.get(sym["name"], [])
         self_line = sym["range"]["start"]["line"]
         body = [u for u in uses if not (u[0] == sym["file"] and u[1] == self_line)]
+        # 安全侧（宁漏勿误）：同名字符串字面量 = 潜在动态引用；
+        # 装饰器注册（@app.route 等）= 已被某处注册使用，不当死导出。
+        body.extend(string_usage.get(sym["name"], []))
+        if sym.get("decorated"):
+            body.append((sym["file"], self_line))
         sym["callSites"] = len(body)
 
     return {

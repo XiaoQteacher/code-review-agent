@@ -7,7 +7,7 @@ import { readReviewConfig } from "../config.js";
 import { observe } from "../observer/observer.js";
 import { RULES } from "../rules/index.js";
 import { loadWeights } from "../evolution/weights.js";
-import { compileAllPacks } from "../rulepacks/loader.js";
+import { compileAllPacks, pubkeyFromEnv } from "../rulepacks/loader.js";
 import { runRules } from "../rules/engine.js";
 
 /**
@@ -289,7 +289,7 @@ export function evaluate(
   }
   const facts = observe({ root, config });
   const weights = loadWeights(root);
-  const packRules = compileAllPacks(root).rules;
+  const packRules = compileAllPacks(root, pubkeyFromEnv()).rules;
   const result = runRules(
     [...RULES, ...packRules],
     { facts, root, config },

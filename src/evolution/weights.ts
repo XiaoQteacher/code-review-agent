@@ -43,8 +43,15 @@ export function loadWeights(root: string): WeightsFile {
     return { version: 1, updatedAt: "", weights: {}, changes: [] };
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(p, "utf8")) as WeightsFile;
-    if (parsed && parsed.weights) return parsed;
+    const parsed = JSON.parse(fs.readFileSync(p, "utf8")) as Partial<WeightsFile>;
+    if (parsed && typeof parsed.weights === "object" && parsed.weights !== null) {
+      return {
+        version: typeof parsed.version === "number" ? parsed.version : 1,
+        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
+        weights: parsed.weights,
+        changes: Array.isArray(parsed.changes) ? parsed.changes : [],
+      };
+    }
   } catch {
     /* 损坏时重建 */
   }
@@ -69,6 +76,8 @@ export function targetWeight(accepted: number, rejected: number): number {
 
 export function proposeWeightChanges(journal: Journal, weights: WeightsFile): WeightChange[] {
   const changes: WeightChange[] = [];
+  // 同一批变更共用同一个时间戳：rollbackWeights 按 at 识别「最近一批」才完整
+  const batchAt = new Date().toISOString();
   for (const [ruleId, stat] of Object.entries(journal.rules)) {
     const samples = stat.accepted + stat.rejected;
     // 冷启动保护：信号不足不动
@@ -82,7 +91,7 @@ export function proposeWeightChanges(journal: Journal, weights: WeightsFile): We
     next = Math.round(next * 1000) / 1000;
     if (Math.abs(next - current) < 0.001) continue;
     changes.push({
-      at: new Date().toISOString(),
+      at: batchAt,
       ruleId,
       from: current,
       to: next,

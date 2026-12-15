@@ -161,7 +161,8 @@ export const conventionViolation: Rule = {
                 `命名 ${bare} 不符合 ${clause.pattern}，该符号被引用 ${sym.callSites} 处`,
               ),
               impact: `违反项目命名约定「${clause.target} 使用 ${clause.pattern}」（${convention.source}）：命名不一致会让全局搜索与自动重构失效`,
-              fixability: "safe",
+              // T-20/M3：无 fixer 不得标 safe（safe 会分数×1.2 且 explain 声称「可直接应用」）
+              fixability: "manual",
             });
           }
           break;
@@ -186,7 +187,7 @@ export const conventionViolation: Rule = {
                 `此处使用相对路径 ${m.specifier}，约定要求使用 ${prefix} 前缀`,
               ),
               impact: `违反项目导入约定「必须使用 ${prefix} 前缀」（${convention.source}）：相对路径在目录调整时会大面积断链`,
-              fixability: "safe",
+              fixability: "manual",
             });
           }
           break;
@@ -234,7 +235,7 @@ export const conventionViolation: Rule = {
                 `该测试文件不在约定目录 ${dir} 下`,
               ),
               impact: `违反项目目录约定「测试放在 ${dir}」（${convention.source}）：测试散落会让覆盖率统计与 CI 发现漏算`,
-              fixability: "safe",
+              fixability: "manual",
             });
           }
           break;
