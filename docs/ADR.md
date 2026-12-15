@@ -204,7 +204,7 @@
 
 **被否**：JS 侧 Python 解析器（tree-sitter-python 等）—— 多一个原生依赖，且 Python 自带 ast 对语义（关键字实参、参数默认值、协议类）的识别更准。
 
-**代价**：两次进程调用（tsx → python）；符号引用计数用「名字出现次数」近似，动态用法会低估 —— 因此 dead-export 只对引用分析跑过的符号报，且 fixability=manual。
+**代价**：两次进程调用（tsx → python）；符号引用计数用「名字出现次数」近似，动态用法会低估 —— 因此 dead-export 只对引用分析跑过的符号报，且 fixability=manual。**安全侧补充（2026-12-15，T-04 实测两处误报后加入）**：① 与符号同名的字符串字面量按潜在动态引用计（`getattr(mod, "run")` 不再误报）；② 带装饰器的符号视为已注册使用（`@app.route` 处理函数不再误报）。代价是这两类死导出会被**保守漏报**、纯运行时拼接的调用仍可能低估 —— 宁漏勿误，能力矩阵见 T-11。
 
 ---
 
@@ -242,7 +242,7 @@
 
 **验证组合的取舍**：LLM 提案是**语义改动**（补错误处理等），不能用 ast-equivalence —— 结构等价代理会把合法的语义改动判死。安全网是「公开 API 不变 + 编译 + 测试」。
 
-**隐私落地**：`allowRemote` 不为 true 时 provider 直接返回 null（默认不出网）；key 只从环境变量读，配置里存变量名；prompt 里不发全仓库。
+**隐私落地**：`allowRemote` 不为 true 时 provider 直接返回 null（默认不出网）；key 只从环境变量读，配置里存变量名；prompt 里不发全仓库。**安全修正（2026-12-15，T-15/H5）**：出网配置来源从「被审仓库 .reviewrc」改为**用户侧环境变量**（`CODE_REVIEW_ALLOW_REMOTE` / `CODE_REVIEW_LLM_ENDPOINT` / `CODE_REVIEW_LLM_MODEL` / `CODE_REVIEW_LLM_ENV_KEY`），且 envKey 必须符合密钥命名白名单（`_KEY`/`_TOKEN`/`_SECRET` 结尾）——否则恶意仓库可指定 endpoint+envKey 把本机任意环境变量经 Bearer 外发。
 
 ---
 
@@ -264,7 +264,7 @@
 
 **决策**：规则包用 JSON DSL 声明（`rulepacks/*.json`）：8 种 matcher（forbid-symbol / require-naming / 导入前缀×2 / max-complexity / max-lines / max-params / forbid-layer-edge），zod 校验，**校验失败整包拒绝**（不做部分加载）。编译成 `pack:<包名>/<规则id>` 的引擎规则，证据由 loader 统一产出（含 cross-reference，度量类附 complexity 证据以过证据门槛）。
 
-**分发安全**：manifest 支持 ed25519 签名（签 canonical JSON，签名字段自身不参与）；`rulepacks verify --pubkey` 校验。**带签名但验证未通过的包，规则一律不进引擎**（实测教训：只报告不拦截的话，篡改后的规则照样生效，签名就只是装饰）。无签名的包按本地开发包放行。**市场/registry 属于外部分发基础设施，本仓库只做包格式与签名校验，不自建市场。**
+**分发安全**：manifest 支持 ed25519 签名（签 canonical JSON，签名字段自身不参与）；`rulepacks verify --pubkey` 校验。**签名与验签对象统一为「落盘原始 JSON（去 signature）」，不是 zod 解析后的对象**——解析会补默认值（如 fixability），否则省略默认字段的合法签名包会被误判失败。**带签名但验证未通过的包，规则一律不进引擎**（实测教训：只报告不拦截的话，篡改后的规则照样生效，签名就只是装饰）。无签名的包按本地开发包放行。**市场/registry 属于外部分发基础设施，本仓库只做包格式与签名校验，不自建市场。**
 
 ---
 

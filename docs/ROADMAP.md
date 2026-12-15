@@ -1,5 +1,19 @@
 # ROADMAP
 
+## 项目状态词汇表（全文统一使用）
+
+| 状态 | 定义 |
+|---|---|
+| Implemented | 功能代码已实现 |
+| Unit-tested | 单元/MCP 测试通过 |
+| Evaluated (fixture) | 在本仓库合成 fixture 上完成评测 |
+| Evaluated (real repo) | 在真实仓库上完成评测 |
+| Independently verified | 经独立人员/独立流程复核 |
+| Production-ready | 达到正式使用验收标准 |
+
+当前总状态：**Implemented + Unit-tested + Evaluated (fixture)**；
+**Evaluated (real repo)** 与 **Independently verified** 为 **Pending**。
+
 ---
 
 ## v0 — 事实采集 + 规则引擎 + 诚实边界
@@ -40,7 +54,7 @@
 
 ### 交付物
 
-CLI 可跑；Markdown 与 JSON 报告；候选 diff；baseline 与 inline 抑制；离线评测脚本（**待做**，见下方实现状态的收尾项）。
+CLI 可跑；Markdown 与 JSON 报告；候选 diff；baseline 与 inline 抑制；离线评测脚本（已实现，见下方 v0 实现状态）。
 
 ### 验收标准（全部满足才算 v0 完成）
 
@@ -68,7 +82,7 @@ CLI 可跑；Markdown 与 JSON 报告；候选 diff；baseline 与 inline 抑制
 - **噪音治理三件套**：baseline 增量抑制、行内 `review-ignore` 抑制、advisory 不阻塞（已实测：首轮 9 条 → 次轮 0 条；行内抑制命中 1 条）。
 - **Rewriter**：唯一一条确定性改法 `refactor/magic-number`（提取常量），AST 级编辑 + 行级 LCS unified diff。
 - **统一验证通道**：`ast-equivalence` / `api-diff` / `typecheck` / `test` 由框架执行，规则不参与判定；skipped 不算通过。**支持 Python**（`py_surface.py` 表面比对，与 TS 同维度）。
-- **落盘流程（ADR-023）**：写入 → 命令验证 → 失败回滚 + TOCTOU 预检。⚠️ 此前的「先验证后写入」实现被验收审计证伪（typecheck 检查的是旧文件），已修正，**修正后待复测**。
+- **落盘流程（ADR-023）**：写入 → 命令验证 → 失败回滚 + TOCTOU 预检。⚠️ 此前的「先验证后写入」实现被验收审计证伪（typecheck 检查的是旧文件），已修正；第二轮独立审计已复测通过（见下方「第二轮审计收尾」），全量测试于 2026-12-15 复跑 **74/74 通过**。
 - **自动修复跨语言**：Python 的常量提取已实测 —— 同值多处只提一个常量、行尾注释不被破坏、diff 为整文件行级 LCS（修掉了「新增行重复渲染」的 diff 缺陷）。
 - **CLI**：`scan` / `fix` / `conventions` / `metrics`，Markdown 与 JSON 报告。
 - **测试**：27 个测试覆盖（21 单元 + 6 MCP 端到端）约定提取、证据门槛、打分与收缩先验、选取顺序（全局分数序 / 规则配额 / 历史参与排序）、行内抑制、基线指纹稳定性、diff 渲染与验证拦截。
@@ -88,13 +102,13 @@ CLI 可跑；Markdown 与 JSON 报告；候选 diff；baseline 与 inline 抑制
 
 尚未落地：
 
-- **验收标准第 7 条（对照组）**：lint-demo 合成演示已备好（双场景：默认独有视图 / --force-rule 互补视图），待用户通知后执行；真实仓库上仍未评估。
-- **全部测试与评测待跑**：代码已全部写完，按用户要求等通知统一执行。：目标仓库没有任何 linter（无 ESLint / ruff / flake8 / pylint），对照组判据**未被评估，不能当作通过**。需要一个「已有 linter 的仓库」才能跑。
+- **验收标准第 7 条（对照组）**：lint-demo 合成演示已执行（双场景：默认独有视图 / --force-rule 互补视图），结果见 `docs/eval-lint-demo.md`；**真实仓库上仍未评估（Pending）**。
+- **测试执行状态（2026-12-15）**：单元 + MCP 端到端 + 文档状态 + Python 边界 + 规则包/验证通道/只读卫生/硬化回归 **74/74 通过**；fixture 精度评测 precision 1.000（`docs/eval-lint-demo.md`）。**仍待完成**：真实仓库对照实验（**Pending**，见验收第 7 条）——已评测的真实仓库没有任何 linter（无 ESLint / ruff / flake8 / pylint），对照组判据**未被评估，不能当作通过**，需要一个「已有 linter 的仓库」才能跑；独立人工复核（单评审者标注，未经独立复核）。
 - 验收标准第 1 条只完成 1/2 个仓库，且标注是单评审者（Agent 自审），未经独立人工复核。
 - `structure/layer-violation` 的目录自动推导（目前只认文档与 .reviewrc 显式声明）。
 - v2 自进化（权重升降权）：信号入口 `record_decision` 已就位。
 
-### 验收审计修正（2026-12-12，全部待复测）
+### 验收审计修正（2026-12-12；第二轮审计已复测第 3、7 条，全量测试 2026-12-15 复跑 74/74）
 
 独立验收审计发现并已修复：
 
@@ -136,7 +150,7 @@ MCP server、LLM 参与、自进化权重、多语言、CI 阻塞、规则包市
 
 - CI advisory：`scan --fail-on high` 以退出码 1 通知 CI，是否阻塞由 CI 配置决定（advisory，不硬拦）。
 - 指标趋势：`get_metrics` / `metrics`（快照 + 规则统计）。
-- LLM 提案层（ADR-020）：`propose-llm --finding <id>`；最小片段出网、完整文件回传、**api-diff + typecheck + test** 验证不过不写盘；`allowRemote` 默认关。
+- LLM 提案层（ADR-020）：`propose-llm --finding <id>`；最小片段出网、完整文件回传、**api-diff + typecheck + test** 验证不过不写盘；出网配置只认用户侧环境变量 `CODE_REVIEW_*`（2026-12-15 安全修正，见 ADR-020 附注），默认关。
 - 对话流：Skill 定义 扫 → 解释 → 提议 → 拍板 → 应用 → 验证 → 回流。
 
 ---
