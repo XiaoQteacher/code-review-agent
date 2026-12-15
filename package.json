@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json && node scripts/copy-adapters.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
+    "prepack": "npm run build",
     "cli": "tsx src/cli.ts",
     "mcp": "tsx src/mcp-server.ts",
     "test": "vitest run"
