@@ -31,7 +31,7 @@ description: 用 code-review MCP 引擎做代码审查的交互层：何时扫�
 
 ## 什么时候申请写权限
 
-- **只有** `apply_fix` 一步需要写盘授权；其余工具全部只读。
+- **只有** `apply_fix` 一步需要写盘授权；扫描（`scan_project`）只读不写盘。`record_decision` / `--update-baseline` / `evolve --apply` 会写 `.review/` 状态文件，失败时会返回 `recorded: false` 或错误，需如实转告用户。
 - 授权话术：明确说清「改哪个文件、改什么、验证方式是什么」，让用户一句话确认。
 - 验证结果 skipped 不等于通过 —— 引擎会拒绝写盘，如实说明「未配置 typecheck，拒绝落盘」，不要绕过。
 
