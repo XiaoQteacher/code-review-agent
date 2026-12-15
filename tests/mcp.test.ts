@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { recordScan } from "../src/journal.js";
 
 const projectRoot = path.resolve(__dirname, "..");
 const fixture = path.join(projectRoot, "tests", "fixtures", "sample-project");
@@ -11,8 +12,13 @@ const fixture = path.join(projectRoot, "tests", "fixtures", "sample-project");
 describe("MCP server：引擎层的对外形态", () => {
   let client: Client;
   let transport: StdioClientTransport;
+  let work: string;
 
   beforeAll(async () => {
+    // 隔离副本：测试不得读写仓库内 fixture（其 .review/journal.json 被 gitignore，干净检出下不存在）
+    work = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-fixture-"));
+    fs.cpSync(fixture, work, { recursive: true });
+    fs.rmSync(path.join(work, ".review"), { recursive: true, force: true });
     transport = new StdioClientTransport({
       command: "npx",
       args: ["tsx", "src/mcp-server.ts"],
@@ -25,6 +31,7 @@ describe("MCP server：引擎层的对外形态", () => {
 
   afterAll(async () => {
     await client?.close();
+    if (work) fs.rmSync(work, { recursive: true, force: true });
   });
 
   it("暴露设计文档 §10 的全部工具", async () => {
@@ -47,7 +54,7 @@ describe("MCP server：引擎层的对外形态", () => {
   it("scan_project 产出 report_id 与带证据的发现", async () => {
     const res = await client.callTool({
       name: "scan_project",
-      arguments: { path: fixture, no_baseline: true, limit: 20 },
+      arguments: { path: work, no_baseline: true, limit: 20 },
     });
     const payload = JSON.parse((res.content as Array<{ text: string }>)[0]!.text);
     expect(payload.report_id).toMatch(/^rep_/);
@@ -61,7 +68,7 @@ describe("MCP server：引擎层的对外形态", () => {
   it("explain_finding 展开证据链", async () => {
     const scan = await client.callTool({
       name: "scan_project",
-      arguments: { path: fixture, no_baseline: true, limit: 20 },
+      arguments: { path: work, no_baseline: true, limit: 20 },
     });
     const payload = JSON.parse((scan.content as Array<{ text: string }>)[0]!.text);
     const findingId = payload.findings[0].id;
@@ -78,7 +85,7 @@ describe("MCP server：引擎层的对外形态", () => {
   it("propose_fix：只有确定性改法的规则给 diff，其余明确拒绝", async () => {
     const scan = await client.callTool({
       name: "scan_project",
-      arguments: { path: fixture, no_baseline: true, limit: 50 },
+      arguments: { path: work, no_baseline: true, limit: 50 },
     });
     const payload = JSON.parse((scan.content as Array<{ text: string }>)[0]!.text);
     const magic = payload.findings.find((f: { ruleId: string }) => f.ruleId === "refactor/magic-number");
@@ -106,7 +113,7 @@ describe("MCP server：引擎层的对外形态", () => {
   it("apply_fix：未授权只演练验证，不写盘", async () => {
     const scan = await client.callTool({
       name: "scan_project",
-      arguments: { path: fixture, no_baseline: true, limit: 50 },
+      arguments: { path: work, no_baseline: true, limit: 50 },
     });
     const payload = JSON.parse((scan.content as Array<{ text: string }>)[0]!.text);
     const magic = payload.findings.find((f: { ruleId: string }) => f.ruleId === "refactor/magic-number");
@@ -198,16 +205,28 @@ describe("MCP server：引擎层的对外形态", () => {
   it("rule_history / record_decision / get_metrics 可用", async () => {
     const d = await client.callTool({
       name: "record_decision",
-      arguments: { path: fixture, rule_id: "refactor/magic-number", accepted: true },
+      arguments: { path: work, rule_id: "refactor/magic-number", accepted: true },
     });
     const dj = JSON.parse((d.content as Array<{ text: string }>)[0]!.text);
+    expect(dj.recorded).toBe(true);
     expect(dj.history.accepted).toBeGreaterThanOrEqual(1);
 
-    const h = await client.callTool({ name: "rule_history", arguments: { path: fixture } });
+    const h = await client.callTool({ name: "rule_history", arguments: { path: work } });
     const hj = JSON.parse((h.content as Array<{ text: string }>)[0]!.text);
     expect(hj.rules).toBeTruthy();
 
-    const m = await client.callTool({ name: "get_metrics", arguments: { path: fixture } });
+    // scan_project 不再写 journal（只读承诺）；快照只由显式记录产生
+    const empty = await client.callTool({ name: "get_metrics", arguments: { path: work } });
+    expect(JSON.parse((empty.content as Array<{ text: string }>)[0]!.text).snapshots.length).toBe(0);
+    recordScan(work, {
+      at: new Date().toISOString(),
+      revision: "r",
+      revisionKind: "content-hash",
+      files: 1,
+      findings: 1,
+      byRule: { "refactor/magic-number": 1 },
+    });
+    const m = await client.callTool({ name: "get_metrics", arguments: { path: work } });
     const mj = JSON.parse((m.content as Array<{ text: string }>)[0]!.text);
     expect(mj.snapshots.length).toBeGreaterThan(0);
   });

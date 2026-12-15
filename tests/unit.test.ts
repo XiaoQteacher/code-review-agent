@@ -73,10 +73,12 @@ describe("证据门槛：填不满证据栏的候选直接丢弃", () => {
     expect(meetsEvidenceGate(raw("performance", "complexity"))).toBe(true);
   });
 
-  it("maintainability 需要项目约定或跨文件引用其一", () => {
-    expect(meetsEvidenceGate(raw("maintainability", "complexity"))).toBe(false);
+  it("maintainability 需要项目约定、跨文件引用或复杂度其一", () => {
+    // 2026-12-15（T-13/H1）：complexity 放行 —— 否则 long-function 这类纯度量规则被门槛整体吞掉
+    expect(meetsEvidenceGate(raw("maintainability", "complexity"))).toBe(true);
     expect(meetsEvidenceGate(raw("maintainability", "convention-doc"))).toBe(true);
     expect(meetsEvidenceGate(raw("maintainability", "cross-reference"))).toBe(true);
+    expect(meetsEvidenceGate({ ...raw("maintainability", "call-path") })).toBe(false);
   });
 
   it("规则引擎按门槛过滤并统计丢弃量", () => {

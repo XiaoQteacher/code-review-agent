@@ -1,0 +1,17 @@
+{
+  "project": "py-dynamic（Python 动态引用边界：getattr 字符串 / 注册表 / 装饰器注册 / 动态导入 + 对照组）",
+  "confirmed": [
+    {
+      "ruleId": "refactor/dead-export",
+      "file": "core.py",
+      "line": 5,
+      "note": "对照组：直接 import 但全项目未使用，应报（检出能力未放松）"
+    }
+  ],
+  "knownLimits": [
+    {
+      "ruleId": "refactor/dead-export",
+      "note": "纯运行时拼接的动态调用（getattr(mod, name_var) 等）仍可能被低估——ADR-017；同名字面量与装饰器注册已按安全侧计入（2026-12-15），不列入 confirmed（非真阳性主张）"
+    }
+  ]
+}
